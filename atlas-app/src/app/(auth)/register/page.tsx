@@ -65,7 +65,8 @@ export default function RegisterPage() {
         setRegisteredEmail(email.trim());
         setIsVerificationSent(true);
       } else {
-        // Automatically proceed through the cinematic loading experience
+        // Clear stale unauthenticated route cache and proceed through the loader
+        router.refresh();
         router.push('/loading');
       }
     } else {

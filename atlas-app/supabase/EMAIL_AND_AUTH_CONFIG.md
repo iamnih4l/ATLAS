@@ -10,15 +10,20 @@ To prevent users from being redirected to localhost or to Vercel preview environ
 
 1. Open your **[Supabase Project Dashboard](https://supabase.com/dashboard/project/qzcmtvrkxnbtdqaipvcx)**.
 2. Navigate to **Authentication** &rarr; **URL Configuration**.
-3. Set **Site URL** to:
+3. Set **Site URL** to your primary live deployment URL:
    ```text
-   https://atlas-app-ruby-six.vercel.app
+   https://my-atlas-journal.vercel.app
    ```
 4. In **Redirect URLs (Allowlist)**, add the following entries:
    ```text
+   https://my-atlas-journal.vercel.app/**
+   https://my-atlas-journal.vercel.app/auth/callback
+   https://my-atlas-journal.vercel.app/api/auth/callback
    https://atlas-app-ruby-six.vercel.app/**
    https://atlas-app-ruby-six.vercel.app/auth/callback
    https://atlas-app-ruby-six.vercel.app/api/auth/callback
+   https://atlas-app.embarko.app/**
+   https://atlas-app.embarko.app/auth/callback
    http://localhost:3000/**
    http://localhost:3000/auth/callback
    ```

@@ -141,16 +141,17 @@ export function useDataSync() {
   const { user, isInitialized } = useAuth();
   const isSyncingRef = useRef(false);
   const [isHydrated, setIsHydrated] = useState(() =>
-    typeof window !== 'undefined' ? useAtlasStore.persist.hasHydrated() : false
+    typeof window !== 'undefined' ? (useAtlasStore.persist?.hasHydrated?.() ?? true) : false
   );
 
   // Wait for Zustand persist hydration before running ANY cloud sync
   useEffect(() => {
-    if (useAtlasStore.persist.hasHydrated()) {
-      setIsHydrated(true);
-      return;
+    const persistApi = useAtlasStore.persist;
+    if (!persistApi || persistApi.hasHydrated()) {
+      const id = window.setTimeout(() => setIsHydrated(true), 0);
+      return () => window.clearTimeout(id);
     }
-    const unsub = useAtlasStore.persist.onFinishHydration(() => {
+    const unsub = persistApi.onFinishHydration(() => {
       setIsHydrated(true);
     });
     return () => {
@@ -161,7 +162,7 @@ export function useDataSync() {
   const syncData = useCallback(
     async (forceMigration = false): Promise<boolean> => {
       if (!user || user.isGuest || isSyncingRef.current) return false;
-      if (!useAtlasStore.persist.hasHydrated()) return false;
+      if (useAtlasStore.persist && !useAtlasStore.persist.hasHydrated()) return false;
 
       try {
         isSyncingRef.current = true;

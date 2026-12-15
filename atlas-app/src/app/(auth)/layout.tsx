@@ -9,7 +9,7 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-[100dvh] w-full bg-warm-cream-grid flex flex-col justify-between items-center p-3 sm:p-6 md:p-8 relative overflow-y-auto">
+    <div className="min-h-screen min-h-[100dvh] w-full bg-warm-cream-grid flex flex-col justify-between items-center p-3 sm:p-6 md:p-8 relative overflow-y-auto">
       {/* Top Brand Bar */}
       <header className="w-full max-w-5xl flex items-center justify-between py-2 sm:py-4">
         <Link

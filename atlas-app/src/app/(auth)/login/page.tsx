@@ -53,7 +53,8 @@ export default function LoginPage() {
     const res = await signIn(email, password);
 
     if (res.success) {
-      // Seamlessly transition through the cinematic pixel loading experience
+      // Clear stale unauthenticated route cache and transition through the loader
+      router.refresh();
       router.push('/loading');
     } else {
       setErrorMessage(res.error || 'Failed to authenticate');

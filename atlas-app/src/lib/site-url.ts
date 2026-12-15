@@ -6,7 +6,7 @@
  * URL protected by Vercel Authentication / Deployment Protection.
  */
 
-export const PRODUCTION_DOMAIN = 'https://atlas-app-ruby-six.vercel.app';
+export const PRODUCTION_DOMAIN = 'https://my-atlas-journal.vercel.app';
 
 export function getSiteUrl(): string {
   // 1. Explicit environment variable set by deployment or user
@@ -24,10 +24,10 @@ export function getSiteUrl(): string {
       return origin;
     }
 
-    // If the origin is a Vercel preview domain (contains -git- or hash),
-    // preview deployments have Vercel Authentication (Deployment Protection) enabled.
-    // Always map to the public production domain so email links are publicly accessible.
-    if (origin.includes('.vercel.app') && !origin.includes('atlas-app-ruby-six.vercel.app')) {
+    // If the origin is a Vercel git preview domain (contains -git-),
+    // preview deployments often have Vercel Deployment Protection enabled.
+    // Map preview URLs to the public canonical production domain so email links remain accessible.
+    if (origin.includes('.vercel.app') && origin.includes('-git-')) {
       return PRODUCTION_DOMAIN;
     }
 

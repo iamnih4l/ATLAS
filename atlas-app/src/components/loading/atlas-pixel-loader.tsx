@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { isSupabaseConfigured } from '@/lib/supabase/client';
 import { useAtlasStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { Sparkles, MapPin, AlertCircle, RefreshCw, ArrowRight } from 'lucide-react';
@@ -54,23 +55,35 @@ export function AtlasPixelLoader({
         setProgress(25);
         await initAuth();
 
+        const currentAuth = useAuth.getState();
+        const shouldFetchCloud = Boolean(
+          isSupabaseConfigured() &&
+          currentAuth.user &&
+          !currentAuth.user.isGuest &&
+          currentAuth.session
+        );
+
         // Step 2: Parallel fetch of experiences, wishlist, and texture pre-warm (25% - 75%)
         const fetchTimeout = (ms: number) =>
           new Promise((_, reject) =>
             setTimeout(() => reject(new Error('Timeout')), ms)
           );
 
-        // Fetch Experiences
-        const expPromise = Promise.race([
-          fetch('/api/experiences').then((r) => (r.ok ? r.json() : null)),
-          fetchTimeout(4500),
-        ]).catch(() => null);
+        // Fetch Experiences (only for authenticated cloud sessions)
+        const expPromise = shouldFetchCloud
+          ? Promise.race([
+              fetch('/api/experiences').then((r) => (r.ok ? r.json() : null)),
+              fetchTimeout(4500),
+            ]).catch(() => null)
+          : Promise.resolve(null);
 
-        // Fetch Wishlist
-        const wishPromise = Promise.race([
-          fetch('/api/wishlist').then((r) => (r.ok ? r.json() : null)),
-          fetchTimeout(4500),
-        ]).catch(() => null);
+        // Fetch Wishlist (only for authenticated cloud sessions)
+        const wishPromise = shouldFetchCloud
+          ? Promise.race([
+              fetch('/api/wishlist').then((r) => (r.ok ? r.json() : null)),
+              fetchTimeout(4500),
+            ]).catch(() => null)
+          : Promise.resolve(null);
 
         // Preload daylight texture
         const texturePromise = new Promise<void>((resolve) => {
@@ -145,6 +158,7 @@ export function AtlasPixelLoader({
           if (onComplete) {
             onComplete();
           } else {
+            router.refresh();
             router.push(destination);
           }
         }, 350);

@@ -1,9 +1,50 @@
 'use client';
 
 import { create } from 'zustand';
-import { createClient } from '@/lib/supabase/client';
+import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { useAtlasStore } from '@/lib/store';
 import { getAuthRedirectUrl } from '@/lib/site-url';
+
+const UNCONFIGURED_AUTH_MESSAGE =
+  'Authentication is not configured for this environment. Please set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY or use Explore as Guest.';
+
+function formatAuthNetworkError(err: unknown, fallback: string): string {
+  const errObj =
+    typeof err === 'object' && err !== null
+      ? (err as { message?: unknown; name?: unknown; status?: unknown })
+      : null;
+  const message =
+    err instanceof Error
+      ? err.message
+      : errObj && 'message' in errObj
+        ? String(errObj.message ?? '')
+        : '';
+  const name = errObj && 'name' in errObj ? String(errObj.name ?? '') : '';
+  const status = errObj && 'status' in errObj ? Number(errObj.status) : undefined;
+  const lower = message.toLowerCase();
+  if (
+    (name === 'AuthRetryableFetchError' && (status === 0 || Number.isNaN(status))) ||
+    lower.includes('failed to fetch') ||
+    lower.includes('load failed') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('err_name_not_resolved')
+  ) {
+    return 'Cannot reach the authentication server. Verify that your Supabase project is active and reachable from your network, or continue as Guest.';
+  }
+  return message || fallback;
+}
+
+function setGuestCookieSafe(enabled: boolean): void {
+  if (typeof document === 'undefined') return;
+  try {
+    document.cookie = enabled
+      ? 'atlas_guest_mode=true; path=/; max-age=2592000; SameSite=Lax'
+      : 'atlas_guest_mode=; path=/; max-age=0; SameSite=Lax';
+  } catch {
+    // Ignore cookie write failures in restricted browser modes
+  }
+}
 
 export interface AuthUser {
   id: string;
@@ -57,6 +98,11 @@ export const useAuth = create<AuthState>((set, get) => ({
       return { success: false, error: 'Please enter both email and password.' };
     }
 
+    if (!isSupabaseConfigured()) {
+      set({ isLoading: false, authError: UNCONFIGURED_AUTH_MESSAGE });
+      return { success: false, error: UNCONFIGURED_AUTH_MESSAGE };
+    }
+
     try {
       const supabase = createClient();
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -65,7 +111,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       });
 
       if (error) {
-        let userMessage = error.message;
+        let userMessage = formatAuthNetworkError(error, error.message);
 
         if (
           error.message.toLowerCase().includes('email not confirmed') ||
@@ -87,9 +133,7 @@ export const useAuth = create<AuthState>((set, get) => ({
 
       if (data?.session && data?.user) {
         // Clear any leftover guest cookie since user is now signed in
-        if (typeof document !== 'undefined') {
-          document.cookie = 'atlas_guest_mode=; path=/; max-age=0; SameSite=Lax';
-        }
+        setGuestCookieSafe(false);
 
         const fullName =
           data.user.user_metadata?.full_name ||
@@ -114,8 +158,11 @@ export const useAuth = create<AuthState>((set, get) => ({
 
       set({ isLoading: false, authError: 'Could not establish session.' });
       return { success: false, error: 'Could not establish session. Please try again.' };
-    } catch (err: any) {
-      const msg = err?.message || 'Authentication failed. Please check your connection.';
+    } catch (err: unknown) {
+      const msg = formatAuthNetworkError(
+        err,
+        'Authentication failed. Please check your connection.'
+      );
       set({ isLoading: false, authError: msg });
       return { success: false, error: msg };
     }
@@ -137,6 +184,11 @@ export const useAuth = create<AuthState>((set, get) => ({
       return { success: false, error: 'Password must be at least 6 characters.' };
     }
 
+    if (!isSupabaseConfigured()) {
+      set({ isLoading: false, authError: UNCONFIGURED_AUTH_MESSAGE });
+      return { success: false, error: UNCONFIGURED_AUTH_MESSAGE };
+    }
+
     try {
       const supabase = createClient();
       const redirectUrl = getAuthRedirectUrl('/auth/callback');
@@ -153,7 +205,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       });
 
       if (error) {
-        let msg = error.message;
+        let msg = formatAuthNetworkError(error, error.message);
         if (error.message.toLowerCase().includes('user already registered')) {
           msg = 'An account with this email already exists. Please sign in instead.';
         }
@@ -173,9 +225,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       }
 
       if (data?.session && data?.user) {
-        if (typeof document !== 'undefined') {
-          document.cookie = 'atlas_guest_mode=; path=/; max-age=0; SameSite=Lax';
-        }
+        setGuestCookieSafe(false);
 
         set({
           user: {
@@ -194,17 +244,18 @@ export const useAuth = create<AuthState>((set, get) => ({
 
       set({ isLoading: false });
       return { success: true };
-    } catch (err: any) {
-      const msg = err?.message || 'Registration failed. Please check your connection.';
+    } catch (err: unknown) {
+      const msg = formatAuthNetworkError(
+        err,
+        'Registration failed. Please check your connection.'
+      );
       set({ isLoading: false, authError: msg });
       return { success: false, error: msg };
     }
   },
 
   continueAsGuest: (): AuthResponse => {
-    if (typeof document !== 'undefined') {
-      document.cookie = 'atlas_guest_mode=true; path=/; max-age=2592000; SameSite=Lax';
-    }
+    setGuestCookieSafe(true);
 
     set({
       user: {
@@ -226,6 +277,9 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (!cleanEmail) {
       return { success: false, error: 'Email address is required.' };
     }
+    if (!isSupabaseConfigured()) {
+      return { success: false, error: UNCONFIGURED_AUTH_MESSAGE };
+    }
 
     try {
       const supabase = createClient();
@@ -239,15 +293,21 @@ export const useAuth = create<AuthState>((set, get) => ({
       });
 
       if (error) {
-        return { success: false, error: error.message };
+        return {
+          success: false,
+          error: formatAuthNetworkError(error, error.message),
+        };
       }
 
       return {
         success: true,
         message: 'A fresh confirmation email has been dispatched. Please check your inbox.',
       };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Failed to resend confirmation.' };
+    } catch (err: unknown) {
+      return {
+        success: false,
+        error: formatAuthNetworkError(err, 'Failed to resend confirmation.'),
+      };
     }
   },
 
@@ -255,6 +315,9 @@ export const useAuth = create<AuthState>((set, get) => ({
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) {
       return { success: false, error: 'Please enter your email address.' };
+    }
+    if (!isSupabaseConfigured()) {
+      return { success: false, error: UNCONFIGURED_AUTH_MESSAGE };
     }
 
     try {
@@ -266,28 +329,34 @@ export const useAuth = create<AuthState>((set, get) => ({
       });
 
       if (error) {
-        return { success: false, error: error.message };
+        return {
+          success: false,
+          error: formatAuthNetworkError(error, error.message),
+        };
       }
 
       return {
         success: true,
         message: 'Password reset link sent! Please check your email inbox.',
       };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Failed to send password reset.' };
+    } catch (err: unknown) {
+      return {
+        success: false,
+        error: formatAuthNetworkError(err, 'Failed to send password reset.'),
+      };
     }
   },
 
   signOut: async () => {
     try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
+      if (isSupabaseConfigured()) {
+        const supabase = createClient();
+        await supabase.auth.signOut();
+      }
     } catch (err) {
       console.warn('Sign out warning:', err);
     } finally {
-      if (typeof document !== 'undefined') {
-        document.cookie = 'atlas_guest_mode=; path=/; max-age=0; SameSite=Lax';
-      }
+      setGuestCookieSafe(false);
       try {
         useAtlasStore.getState().resetStore();
       } catch (e) {
@@ -301,10 +370,39 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (get().isInitialized) return;
 
     try {
-      // 1. Check guest cookie
-      const isGuestCookie =
-        typeof document !== 'undefined' &&
-        document.cookie.includes('atlas_guest_mode=true');
+      // 1. Check guest cookie safely
+      let isGuestCookie = false;
+      try {
+        isGuestCookie =
+          typeof document !== 'undefined' &&
+          document.cookie.includes('atlas_guest_mode=true');
+      } catch {
+        isGuestCookie = false;
+      }
+
+      if (!isSupabaseConfigured()) {
+        if (isGuestCookie) {
+          set({
+            user: {
+              id: 'guest-explorer',
+              email: 'guest@atlas.journal',
+              fullName: 'Guest Explorer',
+              isGuest: true,
+            },
+            session: null,
+            isInitialized: true,
+            isLoading: false,
+          });
+        } else {
+          set({
+            user: null,
+            session: null,
+            isInitialized: true,
+            isLoading: false,
+          });
+        }
+        return;
+      }
 
       const supabase = createClient();
       const { data } = await supabase.auth.getSession();

@@ -1,5 +1,39 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist, StateStorage } from 'zustand/middleware';
+
+const memoryStorageFallback = new Map<string, string>();
+
+/**
+ * Safari-safe storage wrapper: falls back to in-memory storage if window.localStorage
+ * throws SecurityError (restricted cookies/storage) or QuotaExceededError.
+ */
+const safeStorage: StateStorage = {
+  getItem: (name: string): string | null => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return window.localStorage.getItem(name);
+    } catch {
+      return memoryStorageFallback.get(name) ?? null;
+    }
+  },
+  setItem: (name: string, value: string): void => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(name, value);
+    } catch {
+      memoryStorageFallback.set(name, value);
+    }
+  },
+  removeItem: (name: string): void => {
+    memoryStorageFallback.delete(name);
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.removeItem(name);
+    } catch {
+      // Ignore storage removal failure in restricted browser contexts
+    }
+  },
+};
 import {
   Location,
   Experience,
@@ -487,12 +521,18 @@ export const useAtlasStore = create<AtlasState>()(
           selectedYear: null,
         });
         if (typeof window !== 'undefined') {
-          localStorage.removeItem('atlas_user_cache_v1');
+          try {
+            window.localStorage.removeItem('atlas_user_cache_v1');
+          } catch {
+            // Ignore restricted storage contexts
+          }
+          memoryStorageFallback.delete('atlas_user_cache_v1');
         }
       },
     }),
     {
       name: 'atlas_user_cache_v1',
+      storage: createJSONStorage(() => safeStorage),
       partialize: (state) => ({
         locations: state.locations,
         experiences: state.experiences,

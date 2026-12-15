@@ -1,21 +1,15 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { getSupabaseConfig } from './config';
+
+const AUTH_CHECK_TIMEOUT_MS = 5000;
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
   });
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
-
-  // Check if we are running with real Supabase credentials or in local/demo mode
-  const isConfigured =
-    supabaseUrl &&
-    supabaseKey &&
-    !supabaseUrl.includes('placeholder') &&
-    !supabaseUrl.includes('your_supabase') &&
-    supabaseUrl.startsWith('http');
+  const { url: supabaseUrl, key: supabaseKey, isConfigured } = getSupabaseConfig();
 
   // In demo mode: Allow direct access to the app without blocking on auth
   if (!isConfigured) {
@@ -51,9 +45,31 @@ export async function updateSession(request: NextRequest) {
       }
     );
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const redirectWithCookies = (pathname: string) => {
+      const url = request.nextUrl.clone();
+      url.pathname = pathname;
+      const redirectResponse = NextResponse.redirect(url);
+      supabaseResponse.cookies.getAll().forEach((cookie) => {
+        redirectResponse.cookies.set(cookie);
+      });
+      redirectResponse.headers.set('Cache-Control', 'private, no-store');
+      return redirectResponse;
+    };
+
+    let user = null;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeoutPromise = new Promise<null>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error('Supabase auth check timed out')), AUTH_CHECK_TIMEOUT_MS);
+      });
+      const result = await Promise.race([supabase.auth.getUser(), timeoutPromise]);
+      user = result?.data?.user ?? null;
+    } catch (err) {
+      console.warn('Middleware auth check failed:', err);
+      user = null;
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    }
 
     const isAuthRoute =
       request.nextUrl.pathname.startsWith('/login') ||
@@ -67,21 +83,15 @@ export async function updateSession(request: NextRequest) {
     const isGuest = request.cookies.get('atlas_guest_mode');
 
     if (!user && !isGuest && !isAuthRoute && !isVerificationRoute && !isApiRoute && !isPublicRoute) {
-      const url = request.nextUrl.clone();
-      url.pathname = '/login';
-      return NextResponse.redirect(url);
+      return redirectWithCookies('/login');
     }
 
     if (user && isAuthRoute) {
-      const url = request.nextUrl.clone();
-      url.pathname = '/globe';
-      return NextResponse.redirect(url);
+      return redirectWithCookies('/globe');
     }
 
     if (user && isPublicRoute) {
-      const url = request.nextUrl.clone();
-      url.pathname = '/globe';
-      return NextResponse.redirect(url);
+      return redirectWithCookies('/globe');
     }
   } catch (err) {
     console.warn('Supabase middleware session check error:', err);

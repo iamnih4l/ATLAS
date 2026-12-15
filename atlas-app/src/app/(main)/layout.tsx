@@ -22,7 +22,7 @@ export default function MainLayout({
   }, [initAuth]);
 
   return (
-    <div className="relative w-full h-[100dvh] max-h-[100dvh] overflow-hidden bg-[#FFF4D9] text-[#171313] font-sans">
+    <div className="relative w-full h-screen h-[100dvh] max-h-screen max-h-[100dvh] overflow-hidden bg-[#FFF4D9] text-[#171313] font-sans">
       {/* Cinematic Floating Island HUD Navigation (Desktop/Tablet & Mobile Top Bar) */}
       <CinematicHUD />
 

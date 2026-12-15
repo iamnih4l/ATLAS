@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useMemo } from 'react';
+import Link from 'next/link';
 import * as THREE from 'three';
 import { useAtlasStore } from '@/lib/store';
 import { Location } from '@/types';
@@ -64,6 +65,7 @@ export default function InteractiveGlobe() {
   const [hoveredLocation, setHoveredLocation] = useState<Location | null>(null);
   const [hoveredExp, setHoveredExp] = useState<{ count: number; photo?: string; rating?: number; category?: string } | null>(null);
   const [mousePos, setMousePos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   // Clicked point on Earth (for arbitrary on-demand pins)
   const [clickedSpot, setClickedSpot] = useState<{
@@ -231,10 +233,37 @@ export default function InteractiveGlobe() {
     camera.position.set(0, 0, 285);
     cameraRef.current = camera;
 
-    // 3. WebGL Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    // 3. WebGL Renderer with Safari-safe fallback parameters
+    let renderer: THREE.WebGLRenderer | null = null;
+    const rendererConfigs: THREE.WebGLRendererParameters[] = [
+      { antialias: true, alpha: true, powerPreference: 'high-performance' },
+      { antialias: false, alpha: true, powerPreference: 'default' },
+      { antialias: false, alpha: true, failIfMajorPerformanceCaveat: false },
+    ];
+    for (const opts of rendererConfigs) {
+      try {
+        renderer = new THREE.WebGLRenderer(opts);
+        break;
+      } catch {
+        // Try lighter WebGL parameters before showing fallback UI
+      }
+    }
+    if (!renderer) {
+      const fallbackTimer = window.setTimeout(() => {
+        setWebglUnavailable(true);
+      }, 0);
+      return () => {
+        window.clearTimeout(fallbackTimer);
+      };
+    }
+
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
@@ -686,6 +715,7 @@ export default function InteractiveGlobe() {
       window.removeEventListener('atlas:globe-zoom', onGlobeZoom);
       window.removeEventListener('atlas:globe-reset', onGlobeReset);
       window.removeEventListener('resize', handleResize);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }
@@ -886,12 +916,40 @@ export default function InteractiveGlobe() {
       className="relative w-full h-full min-h-[500px] flex-1 overflow-hidden select-none bg-[#fdf4dc] touch-none"
       style={{ touchAction: 'none' }}
     >
-      {/* 3D WebGL Canvas Container */}
-      <div
-        ref={containerRef}
-        className="w-full h-full min-h-[500px] cursor-grab active:cursor-grabbing touch-none"
-        style={{ touchAction: 'none' }}
-      />
+      {/* 3D WebGL Canvas Container or Fallback UI */}
+      {webglUnavailable ? (
+        <div className="w-full h-full min-h-[500px] flex items-center justify-center p-6 bg-warm-cream-grid">
+          <div className="max-w-md w-full bg-white border-2 border-[#171313] rounded-3xl p-6 shadow-pop text-center space-y-4">
+            <div className="text-3xl">🌍</div>
+            <h2 className="text-lg font-black text-[#171313] font-serif">
+              3D WebGL Globe Unavailable
+            </h2>
+            <p className="text-xs font-bold text-[#171313]/75 leading-relaxed">
+              Your browser blocked or could not initialize a 3D WebGL context (common in Safari Lockdown Mode or restricted GPUs). Your travel data is safe — try enabling WebGL or browse your journals below.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              <Link
+                href="/memories"
+                className="px-4 py-2 rounded-xl bg-[#6425F5] text-white text-xs font-black border-2 border-[#171313] shadow-pop-sm"
+              >
+                View Memories
+              </Link>
+              <Link
+                href="/wishlist"
+                className="px-4 py-2 rounded-xl bg-[#FFD45A] text-[#171313] text-xs font-black border-2 border-[#171313] shadow-pop-sm"
+              >
+                Open Wishlist
+              </Link>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div
+          ref={containerRef}
+          className="w-full h-full min-h-[500px] cursor-grab active:cursor-grabbing touch-none"
+          style={{ touchAction: 'none' }}
+        />
+      )}
 
       {/* Hover Experience Preview Tooltip Card (User Memory) */}
       {hoveredLocation && !clickedSpot && (
